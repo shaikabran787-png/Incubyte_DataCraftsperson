@@ -32,5 +32,5 @@ SELECT
     mem.stale_member,
     IFF(mem.member_id IS NULL, TRUE, FALSE) AS is_orphan_member
 FROM MART.FACT_REDEMPTIONS red
-LEFT JOIN STAGING.DT_MEMBERS_LATEST mem
+LEFT JOIN STAGING.DIM_MEMBERS_LATEST mem
     ON red.member_id = mem.member_id;
