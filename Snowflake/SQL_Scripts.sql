@@ -17,8 +17,8 @@ USE DATABASE SKYPOINTS_DW;
 CREATE SCHEMA IF NOT EXISTS RAW        COMMENT = 'Immutable landing zone for daily flat files and JSON feeds';
 CREATE SCHEMA IF NOT EXISTS STAGING    COMMENT = 'Cleansed, typed, and enriched member records';
 CREATE SCHEMA IF NOT EXISTS CURATED    COMMENT = 'Country-partitioned target tables and flattened fact tables';
-CREATE SCHEMA IF NOT EXISTS QUARANTINE COMMENT = 'Malformed or failed DQ records isolated for replay';
-CREATE SCHEMA IF NOT EXISTS GOVERNANCE COMMENT = 'Data Metric Functions (DMFs), Alerts, and audit logs';
+-- CREATE SCHEMA IF NOT EXISTS QUARANTINE COMMENT = 'Malformed or failed DQ records isolated for replay';
+-- CREATE SCHEMA IF NOT EXISTS GOVERNANCE COMMENT = 'Data Metric Functions (DMFs), Alerts, and audit logs';
 
 -- File format for pipe-delimited flat file (ingested as single raw line first to prevent load crashes)
 CREATE OR REPLACE FILE FORMAT RAW.FF_PIPE_RAW_LINE
