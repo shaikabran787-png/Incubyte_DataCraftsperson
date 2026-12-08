@@ -26,17 +26,17 @@ flowchart LR
     end
 
     subgraph MART["MART Layer (Country Targets & Facts)"]
-        M_USA["MART.TABLE_USA"]
-        M_CAN["MART.TABLE_CANADA"]
-        M_AUS["MART.TABLE_AUSTRALIA"]
-        M_PHL["MART.TABLE_PHILIPPINES"]
+        M_USA["MART.DIM_MEMBERS_USA"]
+        M_CAN["MART.DIM_MEMBERS_CANADA"]
+        M_AUS["MART.DIM_MEMBERS_AUSTRALIA"]
+        M_PHL["MART.DIM_MEMBERS_PHILIPPINES"]
         M_RED["MART.FACT_REDEMPTIONS<br/>(Dynamic Table: LATERAL FLATTEN)"]
-        M_360["MART.VW_MEMBER_REDEMPTIONS_360"]
+        M_360["MART.VW_MEMBER_REDEMPTIONS"]
     end
 
     subgraph GOV["GOVERNANCE (Observability)"]
         DQ["GOVERNANCE.VW_DQ_AUDIT_SUMMARY"]
-        AL["GOVERNANCE.ALERT_DQ_FAILURE &<br/>ALERT_DYNAMIC_TABLE_HEALTH"]
+        AL["GOVERNANCE.ALERT_DQ_FAILURE &<br/>ALERT_DYNAMIC_DIM_MEMBERS_HEALTH"]
     end
 
     CSV -->|COPY INTO| R_MEM
@@ -59,7 +59,7 @@ flowchart LR
 
 ### 1. Declarative Incremental Processing with Dynamic Tables
 * **Why Dynamic Tables over Streams + Tasks:** When a loyalty member relocates from one country to another (e.g., `USA` $\rightarrow$ `CAN`), traditional pipelines require complex `MERGE` + multi-table `DELETE` orchestration to avoid duplicate active profiles across countries.
-* **Automatic Cross-Country Move Handling:** `STAGING.DT_MEMBERS_LATEST` enforces the **"latest record wins"** rule using `QUALIFY ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY flight_dt DESC NULLS LAST, enroll_dt DESC, _loaded_at DESC) = 1`. Downstream country Dynamic Tables (`MART.TABLE_USA`, `MART.TABLE_CANADA`, `MART.TABLE_AUSTRALIA`, `MART.TABLE_PHILIPPINES`) filter directly on `country_code`. When a member moves, Snowflake's incremental refresh engine automatically removes their outdated row from the previous country table and inserts it into the new country table.
+* **Automatic Cross-Country Move Handling:** `STAGING.DT_MEMBERS_LATEST` enforces the **"latest record wins"** rule using `QUALIFY ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY flight_dt DESC NULLS LAST, enroll_dt DESC, _loaded_at DESC) = 1`. Downstream country Dynamic Tables (`MART.DIM_MEMBERS_USA`, `MART.DIM_MEMBERS_CANADA`, `MART.DIM_MEMBERS_AUSTRALIA`, `MART.DIM_MEMBERS_PHILIPPINES`) filter directly on `country_code`. When a member moves, Snowflake's incremental refresh engine automatically removes their outdated row from the previous country table and inserts it into the new country table.
 
 ### 2. Schema-on-Read Ingestion (`RAW` Layer)
 * Member files are ingested into `RAW.MEMBERS_RAW` as `VARCHAR` columns with file metadata (`METADATA$FILENAME`, `METADATA$FILE_ROW_NUMBER`) so malformed dates or truncated leading zeros never fail ingestion.
@@ -82,8 +82,7 @@ During specification and sample data analysis, the following edge cases were unc
 1. **Spec vs. Sample File Column Mismatch (`Post Code`):** The design spec lists 11 columns including `Post Code` at position 9, whereas the sample header and detail records contain 10 columns (`Post Code` omitted). The ingestion mapping aligns directly to the 10-column source structure.
 2. **Truncated Leading Zero in `DOB`:** Upstream integer conversion stripped leading zeros from `DOB` (e.g., `03051985` becoming `3051985`). Fixed via `TRY_TO_DATE(LPAD(TRIM(dob), 8, '0'), 'DDMMYYYY')`.
 3. **Key Column Definition Discrepancy:** The spec marks `Member Name` as the Key Column instead of `Member ID`. Because names are non-unique and `member_id` is the foreign key in the JSON redemption feed, uniqueness and partitioning are enforced on `member_id`.
-4. **Inconsistent Country Code Standards:** Source data mixes ISO-3 (`USA`, `CAN`), ISO-2 (`AU`), and non-standard codes (`PHIL`). Country Dynamic Tables explicitly normalize these filters (e.g., `WHERE country_code IN ('AU', 'AUS')`, `WHERE country_code IN ('PHIL', 'PHL')`).
-5. **JSON Key With Whitespace:** The redemption JSON feed uses `"member id"` (with a space) rather than `member_id`, handled safely via quoted identifier extraction (`raw_payload:"member id"::VARCHAR`).
+4. **JSON Key With Whitespace:** The redemption JSON feed uses `"member id"` (with a space) rather than `member_id`, handled safely via quoted identifier extraction (`raw_payload:"member id"::VARCHAR`).
 
 ---
 
@@ -101,9 +100,9 @@ During specification and sample data analysis, the following edge cases were unc
 │   ├── 02_raw/
 │   │   └── 01_load_raw_tables.sql       # File formats, RAW tables & COPY INTO commands
 │   ├── 03_transformations/
-│   │   ├── 01_dt_staging_members.sql    # STAGING.DT_MEMBERS_LATEST (Age, Stale_Member, Dedup)
-│   │   ├── 02_dt_mart_countries.sql     # Country-specific MART Dynamic Tables
-│   │   └── 03_dt_fact_redemptions.sql   # LATERAL FLATTEN JSON Dynamic Table & 360 View
+│   │   ├── 01_dim_staging_members.sql    # STAGING.DIM_MEMBERS_LATEST (Age, Stale_Member, Dedup)
+│   │
+│   │   └── 02_fact_redemptions.sql   # LATERAL FLATTEN JSON Dynamic Table & 360 View
 │   └── 04_observability/
 │       └── 01_dq_and_alerts.sql         # DQ validation audit view & Snowflake Alerts
 └── README.md
@@ -120,9 +119,9 @@ During specification and sample data analysis, the following edge cases were unc
 3. **Load `RAW` Tables:**
    Run `sql/02_raw/01_load_raw_tables.sql` to execute `COPY INTO` for both CSV and JSON feeds.
 4. **Deploy Dynamic Tables (`STAGING` & `MART`):**
-   Run the scripts in `sql/03_transformations/` to create `STAGING.DT_MEMBERS_LATEST`, the country tables (`MART.TABLE_USA`, `MART.TABLE_CANADA`, `MART.TABLE_AUSTRALIA`, `MART.TABLE_PHILIPPINES`), `MART.FACT_REDEMPTIONS`, and `MART.VW_MEMBER_REDEMPTIONS_360`.
+   Run the scripts in `sql/03_transformations/` to create `STAGING.DT_MEMBERS_LATEST`, the country tables (`MART.DIM_MEMBERS_USA`, `MART.DIM_MEMBERS_CANADA`, `MART.DIM_MEMBERS_AUSTRALIA`, `MART.DIM_MEMBERS_PHILIPPINES`), `MART.FACT_REDEMPTIONS`, and `MART.VW_MEMBER_REDEMPTIONS_360`.
 5. **Enable Data Quality & Alerts:**
-   Run `sql/04_observability/01_dq_and_alerts.sql` and query `SELECT * FROM GOVERNANCE.VW_DQ_AUDIT_SUMMARY;` to verify all validation checks return `PASS`.
+   Run `and_alerts.sql` and query `SELECT * FROM GOVERNANCE.VW_DQ_AUDIT_SUMMARY;` to verify all validation checks return `PASS`.
 
 ---
 
@@ -130,7 +129,7 @@ During specification and sample data analysis, the following edge cases were unc
 
 During the walkthrough, the following scenarios can be demonstrated live:
 * **End-to-End Ingestion:** Uploading a new batch file to `@SKYPOINTS_STAGE` and watching Dynamic Tables incrementally propagate derived `AGE` and `STALE_MEMBER` flags into `MART`.
-* **Cross-Country Relocation ("Latest Record Wins"):** Ingesting an updated record for an existing member (e.g., `223457` moving from `USA` to `CAN`) and verifying automatic removal from `MART.TABLE_USA` and insertion into `MART.TABLE_CANADA`.
+* **Cross-Country Relocation ("Latest Record Wins"):** Ingesting an updated record for an existing member (e.g., `223457` moving from `USA` to `CAN`) and verifying automatic removal from `MART.DIM_MEMBERS_USA` and insertion into `MART.DIM_MEMBERS_CANADA`.
 * **JSON Flattening & 360 Join:** Querying `MART.VW_MEMBER_REDEMPTIONS_360` to inspect partner airline mileage redemptions enriched with member tier and country attributes.
 * **Data Quality & Alerting:** Inspecting `GOVERNANCE.VW_DQ_AUDIT_SUMMARY` and `GOVERNANCE.ALERT_LOG` for mandatory field completeness, cross-country uniqueness, and orphan transaction checks.
 
