@@ -15,10 +15,12 @@ thinking, and the quality of your engineering decisions.
 • Use AI intentionally while maintaining correctness and quality
 
 Please make incremental commits so we can understand how your solution evolved.
+
 **Problem Statement:**
 I run a global airline loyalty program called SkyPoints, with lounges and partner airlines across the world. Every 
 member enrolled in the program is issued a Membership Card that lets them access any partner lounge 
 worldwide, redeem miles, and track their tier status.
+
 **Current Status:**
 We maintain all members in one database. There are millions of members enrolled in the program. So, I decided 
 to split up the members based on the country and load them into corresponding country tables.
